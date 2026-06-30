@@ -1,0 +1,12 @@
+{
+  "clawbot": {},
+  "voice": {
+    "whisperModel": "small",
+    "voiceProvider": "local-whisper"
+  },
+  "tts": {
+    "ttsProvider": "none"
+  },
+  "embedding": {},
+  "schemaVersion": 2
+}
