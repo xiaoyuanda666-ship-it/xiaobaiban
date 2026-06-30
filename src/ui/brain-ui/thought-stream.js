@@ -1,5 +1,5 @@
 const TOOL_ZH = {
-  send_message: "发送消息",
+  plain_text_reply: "发送回复",
   express: "表达",
   read_file: "读取文件",
   write_file: "写入文件",
@@ -40,8 +40,6 @@ const TOOL_ZH = {
   set_location: "设置定位",
   set_agent_name: "设置代号",
   set_security: "设置权限",
-  delegate_to_agent: "委派代理",
-  grant_agent_delegation: "授权代理",
   complete_startup_self_check: "完成自检",
   install_tool: "安装工具",
   uninstall_tool: "卸载工具",
@@ -56,7 +54,7 @@ const TOOL_ZH = {
 };
 
 const TOOL_ICON = {
-  send_message: "💬",
+  plain_text_reply: "💬",
   express: "🗣️",
   read_file: "📄",
   write_file: "✏️",
@@ -93,8 +91,6 @@ const TOOL_ICON = {
   set_location: "📍",
   set_agent_name: "🪪",
   set_security: "🔐",
-  delegate_to_agent: "🤝",
-  grant_agent_delegation: "🤝",
   complete_startup_self_check: "🩺",
   install_tool: "🔧",
   uninstall_tool: "🔧",
@@ -394,7 +390,7 @@ export class ThoughtStream {
       case "downgrade_memory":
       case "recall_memory":
         return this.compactText(a.summary || a.note || a.reason || "", 50);
-      case "send_message":
+      case "plain_text_reply":
         return this.compactText(a.content || "", 60);
       case "speak":
         return this.compactText(a.text || "", 50);
@@ -419,9 +415,6 @@ export class ThoughtStream {
         return this.compactText(a.location || a.city || "", 40);
       case "set_agent_name":
         return this.compactText(a.name || "", 30);
-      case "delegate_to_agent":
-      case "grant_agent_delegation":
-        return this.compactText(a.agent_id || a.target_id || "", 30);
       case "install_tool":
       case "uninstall_tool":
         return this.compactText(a.tool_name || a.name || "", 40);
@@ -564,7 +557,7 @@ export class ThoughtStream {
       return "";
     }
 
-    if (name === "send_message") {
+    if (name === "plain_text_reply") {
       // 已在 subject 显示内容预览，detail 留空
       if (parsed?.ok === false) return this.compactText(parsed.error || "发送失败", 160);
       return "";

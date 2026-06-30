@@ -136,7 +136,7 @@ const systemSignal = formatConversationMessage({
 })
 assertEqual(systemSignal.role, 'user', 'system signal is represented as user message')
 assert(systemSignal.content.includes('[system signal'), 'system signal marker present')
-assert(systemSignal.content.includes('Do NOT call send_message'), 'system signal forbids send_message')
+assert(systemSignal.content.includes('There is no tool runtime'), 'system signal marks no-tool runtime')
 
 assertEqual(
   formatTaskSteps([{ text: 'A', status: 'done' }, { text: 'B', status: 'failed', note: 'nope' }]),

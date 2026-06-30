@@ -1,9 +1,8 @@
-// 话题漂移 · 活 app 端到端 20 轮测试（提问式话术，禁 media_mode/exec_command，不动桌面）
+// 话题漂移 · 活 app 端到端 20 轮测试（提问式话术）
 // 用法：node scripts/test-drift-live.mjs
 // 读 focus_topic（/conversations）判断每轮归属，关键看"裸指代不漂 / 精确回指能切回"。
 const BASE = 'http://127.0.0.1:3721'
 const MYID = 'ID:DRIFTTEST'
-const FORBID = ['media_mode', 'exec_command']
 
 // group: 期望归属的组别（ladder/music/write/leaf/follow）。same=应与某轮同线索，switch=应与上一实质轮换线索
 const TURNS = [
@@ -41,7 +40,7 @@ async function sendMsg(text) {
   const res = await fetch(BASE + '/message', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_id: MYID, content: text, channel: 'API', forbidden_tools: FORBID }),
+    body: JSON.stringify({ from_id: MYID, content: text, channel: 'API' }),
   })
   if (!res.ok) throw new Error(`POST /message → HTTP ${res.status}`)
   return res.json()
@@ -78,7 +77,7 @@ function tokens(s) { return String(s || '').split(/[\s,，、/]+/).filter(Boolea
 function shareToken(a, b) { const B = new Set(tokens(b)); return tokens(a).some(t => B.has(t)) }
 
 const results = []
-console.log('— 话题漂移活 app 测试 · 20 轮（提问式，禁 media_mode/exec_command）—\n')
+console.log('— 话题漂移活 app 测试 · 20 轮（提问式）—\n')
 
 let baseRows = []
 try { baseRows = await getJson('/conversations?limit=20') } catch {}

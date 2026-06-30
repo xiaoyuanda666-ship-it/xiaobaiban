@@ -14,11 +14,9 @@ import {
   insertRecallAudit,
   searchMemories,
 } from '../db.js'
-import { getInstalledToolNames } from '../capabilities/marketplace/index.js'
-import { PRIMARY_USER_ID, isExternalChannel } from '../identity.js'
+import { PRIMARY_USER_ID } from '../identity.js'
 import { extractKeywords } from './keywords.js'
 import { stripTemporalWords } from './temporal-parser.js'
-import { selectTools } from './tool-router.js'
 import { computeSelfPerception, computeSelfSnapshot } from './self-perception.js'
 import { selectActivePolicies } from './active-policies.js'
 import { formatSelfEvolutionForPrompt } from './self-evolution.js'
@@ -44,7 +42,6 @@ export {
   formatMemoriesForPrompt,
   formatPrefetchedItems,
   formatSceneManifest,
-  formatAIVideoPanel,
   formatTaskKnowledge,
 } from './injector-format.js'
 export { formatActivePoliciesForPrompt } from './active-policies.js'
@@ -189,33 +186,13 @@ export async function runInjector({ message, state, hint = '', currentChannel = 
       })
     : []
 
-  // —— 按需注入工具（动态上下文记忆池第 4 步）——
-  // 之前把 ~35 个工具全量注入，每轮 6-9K token 大头在这。改成按意图分组：
-  // tool-router.js 看消息正文 + 上下文标志 + ActionLog 保活 + Fallback 安全网。
   const prefetchedItems = getValidPrefetchCache()
 
   const uiSignals = getUnconsumedUISignals(60_000)
   const uiSignalSummary = summarizeUISignals(uiSignals)
   if (uiSignals.length) markUISignalsConsumed(uiSignals.map(s => s.id))
 
-  const { listCapabilities } = await import('../providers/registry.js')
-  const mmCaps = listCapabilities()
-  const installedNames = getInstalledToolNames()
-  const isTick = !senderId && /^TICK\s/i.test(message?.trim())
-
-  const tools = selectTools({
-    messageBody,
-    isTick,
-    senderId,
-    hasTask,
-    hasRecall: !!state?.prev_recall,
-    mmCaps,
-    recentActionLog: actionLog,
-    installedToolNames: installedNames,
-    startupSelfCheckActive: !!state?.startupSelfCheck?.active,
-    localVisualTurn: !currentChannel || !isExternalChannel(currentChannel),
-    // fastUserPath 留作未来扩展——目前从 state 上拿不到，selectTools 接受未传即 false
-  })
+  const tools = []
 
   // 自我感知层：对当前 user 消息与近期 jarvis 输出做镜像/风格/循环检测。
   // 只在非 TICK、有 senderId 且有对话历史时跑——TICK 心跳本身就不是用户输入，不会触发镜像。

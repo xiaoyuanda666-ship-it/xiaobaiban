@@ -19,7 +19,6 @@ import { streamTTS, TTS_PROVIDERS, TTS_VOICES, validateTTSConfig } from './voice
 import { restartConnector } from './social/index.js'
 // manager.js (Whisper local server) removed
 import { replaceProvider } from './providers/registry.js'
-import { execGenerateVideo, saveGeneratedVideo, setAIVideoPanelState, getVideoHistory, stripMarkdownForSpeech } from './capabilities/tools/media.js'
 import { MinimaxProvider } from './providers/minimax.js'
 import { handleSocialWebhook, isSocialWebhookPath } from './social/webhooks.js'
 import { getClawbotQR, logoutClawbot } from './social/wechat-clawbot.js'
@@ -54,6 +53,39 @@ const DEFAULT_API_HOST = '127.0.0.1'
 const INBOUND_MESSAGE_DEDUPE_TTL_MS = 10_000
 const INBOUND_MESSAGE_FALLBACK_DEDUPE_MS = 1_500
 const recentInboundMessages = new Map()
+
+function stripMarkdownForSpeech(text = '') {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_>#~-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function removedAIVideoPayload() {
+  return {
+    ok: false,
+    removed: true,
+    error: 'AI video generation was removed with the old agent tool layer.',
+  }
+}
+
+async function execGenerateVideo() {
+  return removedAIVideoPayload()
+}
+
+function saveGeneratedVideo() {
+  return removedAIVideoPayload()
+}
+
+function setAIVideoPanelState() {}
+
+function getVideoHistory() {
+  return []
+}
 
 function pruneRecentInboundMessages(now = Date.now()) {
   for (const [key, entry] of recentInboundMessages) {
@@ -415,10 +447,8 @@ export function startAPI(port = 3721, { getStateSnapshot = null, onActivated = n
         }
         const strictEvaluation = body.strict_evaluation ?? body.strictEvaluation
           ?? (String(body.evaluation_mode || body.evaluationMode || '').toLowerCase() === 'strict' ? true : undefined)
-        const forbiddenTools = body.forbidden_tools ?? body.forbiddenTools
         const meta = {}
         if (strictEvaluation !== undefined) meta.strictEvaluation = strictEvaluation
-        if (Array.isArray(forbiddenTools)) meta.forbiddenTools = forbiddenTools
         pushMessage(from_id, trimmed, channel, meta)
         emitEvent('message_in', { from_id, content: trimmed, channel, timestamp: new Date().toISOString() })
         jsonResponse(res, 200, { ok: true, agent_name: getAgentName() })
@@ -1944,12 +1974,12 @@ export function startAPI(port = 3721, { getStateSnapshot = null, onActivated = n
         const desc = Object.entries(updates).map(([k, v]) => `${k}=${v}`).join(', ')
         pushMessage(
           'SYSTEM',
-          `[security settings updated] User confirmed changes: ${desc}. changed_at=${result.updatedAt || 'not recorded'}\n(Internal context refresh only. Do NOT call send_message.)`,
+          `[security settings updated] User confirmed changes: ${desc}. changed_at=${result.updatedAt || 'not recorded'}\n(Internal context refresh only. Do not reply to this signal.)`,
           'APP_SIGNAL',
           { queue: 'background', persist: false, silent: true },
         )
       } else {
-        pushMessage('SYSTEM', '[security settings change] User cancelled — settings unchanged\n(Internal context refresh only. Do NOT call send_message.)', 'APP_SIGNAL', { queue: 'background', persist: false, silent: true })
+        pushMessage('SYSTEM', '[security settings change] User cancelled — settings unchanged\n(Internal context refresh only. Do not reply to this signal.)', 'APP_SIGNAL', { queue: 'background', persist: false, silent: true })
       }
       return
     }

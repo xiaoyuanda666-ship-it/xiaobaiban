@@ -1,7 +1,6 @@
 // 话题漂移 · 2.1.426 止血版权威验证 · 全新陌生话题（养猫/游泳/修自行车，绝无历史污染）
 const BASE = 'http://127.0.0.1:3721'
 const MYID = 'ID:DRIFTTEST3'
-const FORBID = ['media_mode', 'exec_command']
 const TURNS = [
   '我刚养了只猫，给它选猫砂有什么讲究',        // 1 建·养猫
   '那种膨润土的好还是豆腐的好',                // 2 那种
@@ -28,7 +27,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 async function getJson(p) { const r = await fetch(BASE + p); if (!r.ok) throw new Error(p + ' ' + r.status); return r.json() }
 async function sendMsg(text) {
   const r = await fetch(BASE + '/message', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_id: MYID, content: text, channel: 'API', forbidden_tools: FORBID }) })
+    body: JSON.stringify({ from_id: MYID, content: text, channel: 'API' }) })
   if (!r.ok) throw new Error('send ' + r.status); return r.json()
 }
 async function waitTurn(text, { maxMs = 80000 } = {}) {

@@ -1672,7 +1672,7 @@ export function getWebSearchConfig() {
   }
 }
 
-// Backend-only：读明文 key。供 src/capabilities/executor.js 内部用，不要给前端
+// Backend-only：读明文 key。不要给前端。
 export function getWebSearchCredentials() {
   const stored = readWebSearchBlock()
   return {

@@ -45,7 +45,7 @@ const INTENT_LEXICON = [
       /\u6587\u4ef6|\u4ee3\u7801|\u4fee\u6539|\u7f16\u8f91|\u4fdd\u5b58|\u8bfb\u53d6|\u5199\u5165|\u9879\u76ee/i,
     ],
     terms: [
-      'file_work', 'file', 'code', 'edit', 'patch', 'read_file', 'write_file',
+      'file_work', 'file', 'code', 'edit', 'patch', 'read', 'write',
       'apply_patch', 'repo', 'project', '\u6587\u4ef6', '\u4ee3\u7801',
       '\u4fee\u6539', '\u7f16\u8f91', '\u4fdd\u5b58',
     ],
@@ -58,7 +58,7 @@ const INTENT_LEXICON = [
     ],
     terms: [
       'web_research', 'search', 'web', 'url', 'source', 'citation', 'latest',
-      'news', 'browse', 'fetch_url', '\u641c\u7d22', '\u7f51\u9875',
+      'news', 'browse', 'fetch', '\u641c\u7d22', '\u7f51\u9875',
       '\u94fe\u63a5', '\u6765\u6e90', '\u6700\u65b0',
     ],
   },
@@ -69,7 +69,7 @@ const INTENT_LEXICON = [
       /\u53d1\u9001|\u53d1\u7ed9|\u6d88\u606f|\u5fae\u4fe1|\u56de\u590d|\u8f6c\u53d1/i,
     ],
     terms: [
-      'message_delivery', 'send', 'message', 'send_message', 'wechat', 'discord',
+      'message_delivery', 'send', 'message', 'plain_text_reply', 'wechat', 'discord',
       'feishu', 'forward', 'reply', '\u53d1\u9001', '\u53d1\u7ed9',
       '\u6d88\u606f', '\u5fae\u4fe1', '\u56de\u590d',
     ],

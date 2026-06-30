@@ -50,7 +50,7 @@ export function formatConversationMessage(row, currentMsg = null, prevChannel = 
     const channelLabel = rawChannel ? ` · ${rawChannel}` : ''
     return {
       role: 'user',
-      content: `[system signal · ${ts}${channelLabel}]\n${row.content || ''}\n(Respond with tools only. Do NOT call send_message.)`.trim(),
+      content: `[system signal · ${ts}${channelLabel}]\n${row.content || ''}\n(There is no tool runtime. Reply in plain text only if a user-visible message is genuinely needed.)`.trim(),
     }
   }
 

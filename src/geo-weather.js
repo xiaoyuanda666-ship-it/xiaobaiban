@@ -204,7 +204,7 @@ export async function collectGeoWeather() {
 
 /**
  * 同步返回缓存的国家代码（大写，如 "CN"）。collectGeoWeather() 完成前或失败时返回 null。
- * 供工具层（如 media_mode 视频平台决策）快速判断用户地区，无需走 prompt。
+ * 供确定性运行时代码快速判断用户地区，无需走 prompt。
  */
 export function getCountryCode() {
   const cc = _cached?.location?.country_code

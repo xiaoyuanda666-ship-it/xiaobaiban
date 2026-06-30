@@ -643,7 +643,7 @@ const createSettingsModal = () => `
         <div class="settings-tab" data-tab="web-search">
           <div class="settings-section">
             <div class="settings-section-label">搜索引擎</div>
-            <p class="settings-hint">Agent 调用 web_search 时分两梯队：第一梯队（带 key 的 API：Serper → Brave → Tavily → SearXNG）按优先级尝试；都没结果时，第二梯队（Bing / Jina / DuckDuckGo，无需配置）并行兜底。配任意一个 key 都能显著提升质量和稳定性，多配几个可避免单一额度用尽时搜索失败。</p>
+            <p class="settings-hint">旧搜索配置暂时保留给未来重建使用；当前 agent 工具层已移除，运行时不会调用网页搜索工具。</p>
 
             <div class="settings-row">
               <label class="settings-label" for="websearch-serper-key">Serper API Key</label>
@@ -721,7 +721,7 @@ const createSettingsModal = () => `
           </div>
           <div class="settings-section">
             <div class="settings-section-label">命令执行沙箱</div>
-            <p class="settings-hint">开启后 exec_command 工作目录锁定在 sandbox/，且禁止使用绝对路径和父目录引用。关闭后命令可访问系统任意目录。</p>
+            <p class="settings-hint">旧命令执行沙箱配置暂时保留给未来重建使用；当前 agent 工具层已移除，不会执行命令工具。</p>
             <div class="settings-row">
               <label class="settings-label" for="security-exec-sandbox">启用执行沙箱</label>
               <label class="settings-toggle">
@@ -740,15 +740,6 @@ const createSettingsModal = () => `
                 <span class="settings-toggle-track"></span>
               </label>
             </div>
-          </div>
-          <div class="settings-section">
-            <div class="settings-section-label">工具黑名单</div>
-            <p class="settings-hint">勾选后该工具将被拒绝执行，对话中 Agent 调用时会收到"已被安全策略禁用"错误。</p>
-            <div class="settings-row"><label class="settings-label"><input type="checkbox" class="security-blocked-tool" value="exec_command"> exec_command &nbsp;<span style="color:var(--ink2);font-size:12px;">（执行 shell 命令）</span></label></div>
-            <div class="settings-row"><label class="settings-label"><input type="checkbox" class="security-blocked-tool" value="browser_read"> browser_read &nbsp;<span style="color:var(--ink2);font-size:12px;">（浏览器渲染访问）</span></label></div>
-            <div class="settings-row"><label class="settings-label"><input type="checkbox" class="security-blocked-tool" value="fetch_url"> fetch_url &nbsp;<span style="color:var(--ink2);font-size:12px;">（HTTP 请求）</span></label></div>
-            <div class="settings-row"><label class="settings-label"><input type="checkbox" class="security-blocked-tool" value="web_search"> web_search &nbsp;<span style="color:var(--ink2);font-size:12px;">（网页搜索）</span></label></div>
-            <div class="settings-row"><label class="settings-label"><input type="checkbox" class="security-blocked-tool" value="ui_set"> ui_set &nbsp;<span style="color:var(--ink2);font-size:12px;">（投影声明式界面 surface）</span></label></div>
           </div>
           <div class="settings-section settings-section-action">
             <button class="settings-save-btn" id="settings-save-security" type="button">保存</button>

@@ -40,9 +40,8 @@ export const DEFAULT_CONTEXT_RULES = [
     ],
     context: [
       'SSH command composition rule for this Windows host:',
-      '- exec_command runs in local PowerShell. If an ssh command passes a remote Linux shell command, protect remote Bash syntax from local PowerShell expansion.',
-      '- Especially escape or single-quote remote `$()`, `$VAR`, backticks, and nested double quotes. A local error mentioning Get-Date while running ssh usually means PowerShell expanded remote `$(date ...)` before it reached the server.',
-      '- After such an error, retry once with corrected quoting instead of treating it as an SSH authentication or server-side failure.',
+      '- The agent tool execution layer has been removed, so do not claim you can run SSH commands from inside the app.',
+      '- If the user asks for SSH help, provide the command text and explain quoting considerations for PowerShell vs remote Linux shells.',
     ].join('\n'),
   },
   {

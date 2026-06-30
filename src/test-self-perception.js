@@ -264,18 +264,18 @@ console.log('\n>>> 场景 10：self-snapshot 风格指纹 + 身份锚')
   ]
   const actionLog = [
     { tool: 'search_memory', timestamp: '2026-05-27T13:55:00.000Z' },
-    { tool: 'send_message', timestamp: '2026-05-27T13:55:10.000Z', args_json: '{"content":"葵涌 30°C..."}' },
+    { tool: 'plain_text_reply', timestamp: '2026-05-27T13:55:10.000Z', args_json: '{"content":"葵涌 30°C..."}' },
     { tool: 'skip_recognition', timestamp: '2026-05-27T13:55:20.000Z' },
-    { tool: 'send_message', timestamp: '2026-05-27T13:56:00.000Z', args_json: '{"content":"好。"}' },
+    { tool: 'plain_text_reply', timestamp: '2026-05-27T13:56:00.000Z', args_json: '{"content":"好。"}' },
   ]
   const snap = computeSelfSnapshot({ conversationWindow: window, actionLog, agentName: '小白龙' })
   assert(snap !== null, '有 jarvis 历史时返回 snapshot')
   assert(snap.snapshotText.includes('小白龙'), 'snapshot 文本以 agent_name 起头')
   assert(snap.snapshotText.includes('Identity anchor'), 'snapshot 包含身份锚')
-  assert(snap.snapshotText.includes('action_log') || snap.snapshotText.includes('send_message'),
-    'snapshot 提到用 action_log/send_message 验真')
+  assert(snap.snapshotText.includes('action_log') || snap.snapshotText.includes('plain_text_reply'),
+    'snapshot 提到用 action_log/plain_text_reply 验真')
   assert(snap.style && snap.style.avgLen > 0, 'snapshot 计算了平均句长')
-  assert(snap.tools && snap.tools.counts.length > 0, 'snapshot 总结了工具习惯')
+  assert(snap.actions && snap.actions.counts.length > 0, 'snapshot 总结了运行时活动')
 
   // 全空：返回 null
   const empty = computeSelfSnapshot({ conversationWindow: [], actionLog: [], agentName: '小白龙' })

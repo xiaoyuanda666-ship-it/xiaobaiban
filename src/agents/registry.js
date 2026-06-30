@@ -140,46 +140,12 @@ export async function collectAgents() {
 // ── 生成用于系统提示词注入的文本块 ────────────────────────────────────────
 
 export function buildAgentContextBlock() {
-  if (!isDelegationAllowed()) return ''
-  const agents = getAvailableAgents()
-  if (!agents.length) return ''
-
-  const lines = agents.map(a => {
-    const invoke = a.invoke_type === 'cli'
-      ? `exec_command("${a.invoke_cmd} ...")`
-      : `fetch_url("${a.invoke_cmd}/...")`
-    return `- **${a.name}** (${a.id}): ${a.description}. Invoke: ${invoke}`
-  })
-
-  return `## AI Collaborators You Can Work With
-You have been granted command authority. For complex tasks, you may invoke the following agents through the delegate_to_agent tool:
-${lines.join('\n')}
-Before invoking, tell the user what you intend to have whom do, and proceed only after confirmation.`
+  return ''
 }
 
 // ── 生成"首次发现 Agent，需要询问用户"的方向指令文本 ─────────────────────
 
 export function buildDelegationAskDirections() {
-  if (hasDelegationBeenAsked()) return null
-  const available = getAvailableAgents()
-  if (!available.length) {
-    // 无 agent 时也立即 mark：避免每个 idle tick 都注入这段无目的的扫描结果。
-    markDelegationAsked()
-    return `[System scan result] On startup the local environment was scanned; no other AI agents were found (none of Claude Code, Codex, Hermes, OpenClaw detected). You do not need to mention this scan to the user.`
-  }
-
-  // 关键：注入后立即落盘"已问"——语义是"我们把这条 directions 给过模型了"，
-  //   不是"用户已回复"。原来的实现等 grant_agent_delegation 才翻转，导致用户回复前
-  //   每个 idle tick 这段都会再注入一遍，模型就反复 send_message 同一句话。
-  markDelegationAsked()
-
-  const names = available.map(a => a.name).join('、')
-  return `[New discovery · injected only once this startup] On startup the following AI tools were detected on your computer: ${names}.
-These tools can act as your collaborators to help with complex tasks (e.g. code development, automation workflows).
-Use send_message to ask the user once, naturally: can you direct these collaborators to work for you?
-[Hard constraint] Ask only once. After sending this round, regardless of whether the user replies, do not ask again or nag in later ticks; this directions block will not be injected again, and repeating it is harassment.
-After the user replies:
-- If the user agrees (says "可以" / "好的" / "行", etc.) → call the grant_agent_delegation tool to persist the permission.
-- If the user declines → call grant_agent_delegation with allowed=false to persist it.
-- If the user does not reply for a long time → stay quiet, do not press; weave it in naturally later when the user brings it up themselves.`
+  if (!hasDelegationBeenAsked()) markDelegationAsked()
+  return null
 }

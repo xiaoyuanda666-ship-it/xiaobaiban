@@ -1056,7 +1056,7 @@ const AI_TOOL_GROUPS = {
   "调取记忆": new Set(["search_memory", "recall_memory", "probe_memory", "upsert_memory", "merge_memories", "downgrade_memory"]),
   "推送界面": new Set(["ui_set", "focus_banner"]),
   "处理多媒体": new Set(["speak", "generate_lyrics", "generate_music", "generate_image", "music", "media_mode"]),
-  "回复用户": new Set(["send_message", "express"]),
+  "回复用户": new Set(["plain_text_reply", "express"]),
 };
 const aiActivityLog = [];
 let aiActivityFirstTs = 0;

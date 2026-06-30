@@ -1448,7 +1448,7 @@ export function getConversationsForThread(threadId, { sinceAt = null, limit = 60
 }
 
 // P0-2：把某条 jarvis 消息标记为留了未答悬念（open_question=1）
-//   executor.js send_message 写完库立刻拿回 row id，按需 mark。
+//   runtime plain-text delivery 写完库立刻拿回 row id，按需 mark。
 export function markConversationOpenQuestion(id, isOpen = true) {
   if (!id) return 0
   const db = getDB()
@@ -1458,7 +1458,7 @@ export function markConversationOpenQuestion(id, isOpen = true) {
 
 // 查最近 withinMs 毫秒内 jarvis 发给 toId 的消息中，是否有 content 完全相同的一条。
 // 命中返回 { id, content, timestamp, ageMs }，未命中返回 null。
-// 用途：send_message 防重发——零用户消息状态下，模型常被旧 directions 反复驱动发同一句话。
+// 用途：plain_text_reply 防重发——零用户消息状态下，模型可能被旧上下文反复驱动发同一句话。
 // 防重发判定：在最近的 jarvis 出站里找一条与 content 逐字相同、且"用户尚未回应过"的消息。
 //
 // 旧逻辑只用 5 分钟时间窗（withinMs）卡——实测 deepseek 等模型重发节奏（如 5min4s / 14min）
@@ -1847,7 +1847,7 @@ export function markConversationsAbsorbed(startedAt, endedAt = null) {
 }
 
 // 获取最近 N 小时内有过双向对话的所有他者 ID（按最近对话时间倒序）
-// 用于 TICK 场景给 send_message 提供"熟人"白名单，让意识体可主动联系已建立过连接的对象
+// 用于 TICK 场景给 runtime delivery 提供"熟人"范围，让意识体只联系已建立过连接的对象
 export function getRecentConversationPartners(maxHours = 24, limit = 20) {
   const db = getDB()
   const cutoff = new Date(Date.now() - maxHours * 3600 * 1000).toISOString()
@@ -1906,10 +1906,9 @@ export function insertActionLog({
 
 // 获取最近 N 条行动日志（时间正序）
 // 默认排除后台 housekeeping 人格（recognizer / consolidator）：它们不算主 Agent 的"自我历史"。
-// 一旦混进 self-snapshot 的"工具习惯（近 10 次调用）"、tool-router 的 ActionLog 保活，
+// 一旦混进 self-snapshot 的"运行时动作（近 10 次记录）"，
 // 主 Agent 会(1)误以为自己最近在做识别/整理，把无关问题误读成"用户在问识别器"，
-// (2)被把 skip_recognition / skip_consolidation 这类后台专属工具重新注入工具表，
-//    于是在普通对话回完话后顺手补一个 skip_consolidation 当收尾（多余的"跳过整理"步骤）。
+// (2)被旧后台动作污染，把普通对话误读成整理/审计流程。
 // 极少数审计/诊断场景需要看全部时，传 { includeHousekeeping: true }。
 export function getRecentActionLogs(limit = 50, { includeHousekeeping = false, includeRecognizer = false } = {}) {
   const db = getDB()

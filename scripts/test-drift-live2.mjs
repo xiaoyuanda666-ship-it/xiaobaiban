@@ -1,9 +1,7 @@
 // 话题漂移 · 活 app 全新话题 20 轮（避开被历史测试污染的话题，测"新建线索数"）
-// 三话题：阳台种菜 / 周末露营 / 学做面包。提问式，禁 media_mode/exec_command。
+// 三话题：阳台种菜 / 周末露营 / 学做面包。提问式。
 const BASE = 'http://127.0.0.1:3721'
 const MYID = 'ID:DRIFTTEST2'
-const FORBID = ['media_mode', 'exec_command']
-
 const TURNS = [
   '我想在家里阳台种点菜，有什么好上手的',          // 1 建话题·种菜
   '那种不太占地方的品种适合吗',                    // 2 那种
@@ -31,7 +29,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 async function getJson(p) { const r = await fetch(BASE + p); if (!r.ok) throw new Error(p + ' ' + r.status); return r.json() }
 async function sendMsg(text) {
   const r = await fetch(BASE + '/message', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_id: MYID, content: text, channel: 'API', forbidden_tools: FORBID }) })
+    body: JSON.stringify({ from_id: MYID, content: text, channel: 'API' }) })
   if (!r.ok) throw new Error('send ' + r.status); return r.json()
 }
 async function waitTurn(text, { maxMs = 80000 } = {}) {

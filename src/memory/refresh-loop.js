@@ -1,10 +1,6 @@
 import { callLLM } from '../llm.js'
 import { searchAdditionalMemories, formatMemoriesForPrompt } from './injector.js'
 
-const WEB_KEYWORDS = /最新|实时|今天|昨天|明天|news|price|股价|天气|汇率|价格/i
-
-const ROUND3_SEARCH_PROMPT = `You are an information-retrieval assistant. Based on the retrieval request you receive, call tools to search directly and return the raw results. Do not explain or summarize.`
-
 function buildEvalPrompt(formattedMemories, query, { round = 1, prevMissing = [] } = {}) {
   const memSnippet = formattedMemories.slice(0, 1500)
   const roundHint = round === 1
@@ -86,30 +82,5 @@ export async function runMemoryRefreshLoop({ originalQuery, baseMemories, system
     return { additionalMemories, round3Results, roundsRun: 2, skipped: false, confidence: eval2.confidence }
   }
 
-  // 第3轮
-  console.log('[记忆刷新] 第3轮 针对 missing 发起外部查询')
-  const missingItems = eval2.missing.slice(0, 3)
-  const parts = []
-  for (const item of missingItems) {
-    if (signal?.aborted) break
-    try {
-      const needsWeb = WEB_KEYWORDS.test(item)
-      const toolName = needsWeb ? 'web_search' : 'search_memory'
-      const res3 = await callLLM({
-        systemPrompt: ROUND3_SEARCH_PROMPT,
-        message: `请搜索：${item}`,
-        maxTokens: 600,
-        thinking: false,
-        tools: [toolName],
-        signal,
-      })
-      const rawResult = (res3.toolResult?.result || res3.content || '').slice(0, 600)
-      if (rawResult) parts.push(rawResult)
-    } catch (e) {
-      console.log(`[记忆刷新] 第3轮 "${item}" 查询失败:`, e.message)
-    }
-  }
-  round3Results = parts.join('\n---\n')
-
-  return { additionalMemories, round3Results, roundsRun: 3, skipped: false, confidence: eval2.confidence }
+  return { additionalMemories, round3Results, roundsRun: 2, skipped: false, confidence: eval2.confidence }
 }

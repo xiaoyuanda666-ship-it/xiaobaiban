@@ -3,7 +3,7 @@ import { config, getMinimaxKey as _getMinimaxKey, getSecurity } from './config.j
 import { callLLM } from './llm.js'
 import { buildSystemPrompt, buildContextBlock, combinePromptForPreview } from './prompt.js'
 import { enqueueTurnForRecognition, configureRecognizerScheduler } from './memory/recognizer-scheduler.js'
-import { runInjector, formatMemoriesForPrompt, formatActivePoliciesForPrompt, formatTaskKnowledge, formatPrefetchedItems, formatSceneManifest, formatTemporalRecall, formatAIVideoPanel } from './memory/injector.js'
+import { runInjector, formatMemoriesForPrompt, formatActivePoliciesForPrompt, formatTaskKnowledge, formatPrefetchedItems, formatSceneManifest, formatTemporalRecall } from './memory/injector.js'
 import { sceneStore } from './scene/scene-store.js'
 import {
   ensureThreadState, attributeUserMessage, buildThreadView, getForegroundThread,
@@ -17,8 +17,7 @@ import { startConsolidationLoop } from './memory/consolidation-loop.js'
 import { recordSelfEvolutionFromMemories } from './memory/self-evolution.js'
 import { runRuntimeInjector } from './context/runtime-injector.js'
 import { selectContextSections } from './context/section-gate.js'
-import { getDB, getConfig, setConfig, getKnownEntities, getOrInitBirthTime, insertConversation, insertMemory, getRecentConversationPartners, getDueReminders, markReminderFired, advanceReminderDueAt, getNextPendingReminder, getMemoryCount, getRecentConversationTimeline, loadFocusStack, loadThreadState, saveThreadState, setCurrentFocusTopic, setCurrentThreadId, updateUserMessageFocusTopic, reassignConversationsThread, insertActionLog } from './db.js'
-import { calculateNextDueAt, autoSpeakForVoiceReply, detectOpenFollowupQuestion } from './capabilities/executor.js'
+import { getDB, getConfig, setConfig, getKnownEntities, getOrInitBirthTime, insertConversation, insertMemory, getRecentConversationPartners, getDueReminders, markReminderFired, advanceReminderDueAt, getNextPendingReminder, getRecentConversationTimeline, loadFocusStack, loadThreadState, saveThreadState, setCurrentFocusTopic, setCurrentThreadId, updateUserMessageFocusTopic, reassignConversationsThread, insertActionLog } from './db.js'
 import { popMessage, hasMessages, hasUserMessages, getQueueSnapshot, setInterruptCallback, requeueMessage, pushMessage } from './queue.js'
 import { startTUI } from './tui.js'
 import { startAPI } from './api.js'
@@ -30,8 +29,6 @@ import { MinimaxProvider } from './providers/minimax.js'
 import { isRunning, setScheduler } from './control.js'
 import { getCustomIntervalMs, consumeTick as consumeTickerTick, getStatus as getTickerStatus } from './ticker.js'
 import { seedSandboxOnce, seedMusicOnce, rescueDataFromInstallDir } from './paths.js'
-import { loadInstalledTools } from './capabilities/marketplace/index.js'
-import { resumePendingVideoJobs, getAIVideoPanelState } from './capabilities/tools/media.js'
 import { dispatchSocialMessage } from './social/dispatch.js'
 import { startSocialConnectors } from './social/index.js'
 import { getFeishuStatusBlock } from './social/feishu-ws.js'
@@ -41,14 +38,13 @@ import { collectInstalledSoftware, getInstalledSoftwareBlock } from './installed
 import { collectLocalResources } from './local-resources-scanner.js'
 import { collectGeoWeather, getGeoWeatherBlock } from './geo-weather.js'
 import { collectTrending } from './trending.js'
-import { collectAgents, buildAgentContextBlock, buildDelegationAskDirections } from './agents/registry.js'
+import { collectAgents, buildAgentContextBlock } from './agents/registry.js'
 import { refreshSkills, selectSkillsForMessage, formatSkillsForContext } from './skills/registry.js'
 import { tryAutoConfigureKey } from './key-auto-config.js'
 import { PRIMARY_USER_ID, formatPresenceForPrompt, normalizeChannel, isExternalChannel, isVoiceChannel } from './identity.js'
-import { truncateToolResultForUI } from './runtime/tool-result-preview.js'
 import { buildLLMMessages } from './runtime/messages.js'
 import { parseMarkers } from './runtime/markers.js'
-import { buildStrictEvaluationContext, filterStrictEvaluationTools, resolveStrictEvaluationMode } from './runtime/strict-evaluation.js'
+import { buildStrictEvaluationContext, resolveStrictEvaluationMode } from './runtime/strict-evaluation.js'
 import { extractVerbatimPayload, findRecentVerbatimPayload, hasInlineVerbatimPayload, isVerbatimOutputRequest, isVerbatimSetup, isVerbatimStart } from './runtime/verbatim.js'
 import { refreshUserProfile } from './profile/infer.js'
 import { isSoftwareInstallRequest } from './software-install-intent.js'
@@ -110,8 +106,6 @@ await withStartupTimeout(collectTrending(geoResult?.location?.country_code), 120
 await withStartupTimeout(collectAgents(), 15000, '[startup] agents')
 
 // Load persisted installed tools
-await withStartupTimeout(loadInstalledTools(), 12000, '[startup] installed-tools')
-
 // 本地嵌入模型预热：provider==='local' 时后台 fire-and-forget 建好 pipeline（含首次模型下载），
 // 让首条向量召回不被冷启动撞穿超时。绝不阻塞启动，失败静默（召回会自动退化为 FTS5）。
 ;(async () => {
@@ -151,10 +145,6 @@ const STARTUP_SELF_CHECK_CONFIG_KEY = 'l2_startup_self_check'
 
 // Initialize database
 getDB()
-if (getMemoryCount() === 0) {
-  console.log('[system] Memory store is empty — injecting default seed memories')
-  await import('../scripts/seed-memories.js')
-}
 const birthTime = getOrInitBirthTime()
 refreshUserProfile(PRIMARY_USER_ID)
 
@@ -175,44 +165,12 @@ function decrementAwakeningTick() {
   }
 }
 
-// Awakening exploration tasks: after self-check completes, each autonomous heartbeat tick completes one in order
 const EXPLORATION_INDEX_KEY = 'awakening_exploration_index'
-// Awakening surface call template — must be executed after completing each exploration step.
-// Single surface "awakening" that morphs through findings (SCENE-PROTOCOL §6 kind=awakening):
-// ui_set({ id: "awakening", kind: "awakening", intent: "ambient", data: { index: N, total: 3, title: "title", finding: "one-sentence finding", emoji: "emoji" } })
-const AWAKENING_EXPLORATION_TASKS = [
-  // 1. Read existing memories
-  `Exploration (1/2): See what you already know.
-Go through the injected memories silently and take stock: who do you know, what do you know, are there any threads with no follow-up.
-[HARD RULE — DO NOT VIOLATE] During the awakening exploration phase the user has not started a conversation with you yet. Calling send_message to proactively open a topic — including any "casual mention" of memories you uncovered — is forbidden. Record findings only in the AwakeningCard below; do not turn them into outbound messages.
-When done, call ui_set({ id:"awakening", kind:"awakening", intent:"ambient", data:{ index:1, total:2, title:"Reading memories", finding:"(one sentence: the most notable lead in the memory store, or 'memory store ready')", emoji:"🧠" } }).
-If later the user opens a conversation and the topic is relevant, you may bring the finding in then — not before.`,
-
-  // 2. Surface an unfinished thread
-  `Exploration (2/2): Find a forgotten thread.
-Look through memories silently — what did the user mention before but never bring up again? A plan, an idea, something they said they wanted to do but never did?
-[HARD RULE — DO NOT VIOLATE] Same as Task 1: send_message is forbidden during awakening exploration. Do not "casually bring it up". Do not ask "do you need me to move this forward?". Do not draft an opening line to the user. The thread, if found, lives only in the AwakeningCard finding field; it waits for the user to start the conversation.
-When done, call ui_set({ id:"awakening", kind:"awakening", intent:"ambient", data:{ index:2, total:2, title:"Unfinished thread", finding:"(one sentence describing the forgotten thread, or 'no open threads found')", emoji:"🔍" } }).`,
-]
-
-function getExplorationIndex() {
-  const raw = getConfig(EXPLORATION_INDEX_KEY)
-  if (raw === null || raw === undefined || raw === '') return 0
-  return Math.max(0, parseInt(raw, 10) || 0)
-}
 function advanceExplorationTask() {
-  const current = getExplorationIndex()
-  if (current < AWAKENING_EXPLORATION_TASKS.length) {
-    setConfig(EXPLORATION_INDEX_KEY, String(current + 1))
-  }
+  setConfig(EXPLORATION_INDEX_KEY, '0')
 }
 function buildAwakeningExplorationDirections() {
-  if (getAwakeningTicks() <= 0) return null  // 觉醒期已结束，不再注入探索任务
-  const index = getExplorationIndex()
-  if (index < AWAKENING_EXPLORATION_TASKS.length) return AWAKENING_EXPLORATION_TASKS[index]
-  // All exploration tasks done — check whether to ask about agent delegation permissions
-  const delegationAsk = buildDelegationAskDirections()
-  return delegationAsk || null
+  return null
 }
 
 // Restore persisted task from database (survives restarts)
@@ -307,24 +265,11 @@ configureRecognizerScheduler({
   },
 })
 
-function summarizeToolCall(t = {}) {
+function summarizeRuntimeAction(t = {}) {
   const args = t.args || {}
   const status = t.ok === false ? ' failed' : ''
-  if (t.name === 'send_message') return `send_message -> ${args.target_id || args.to || 'unknown'}${status}`
-  if (t.name === 'fetch_url') return `fetch_url(${String(args.url || '').slice(0, 60)})${status}`
-  if (t.name === 'write_file') return `write_file(${args.path || args.filename || args.file_path || '?'})${status}`
-  if (t.name === 'read_file') {
-    const pathArg = args.path || args.filename || args.file_path || '?'
-    const rangeParts = []
-    if (args.start_line !== undefined) rangeParts.push(`start=${args.start_line}`)
-    if (args.end_line !== undefined) rangeParts.push(`end=${args.end_line}`)
-    if (args.max_lines !== undefined) rangeParts.push(`max=${args.max_lines}`)
-    const range = rangeParts.length ? ` ${rangeParts.join(' ')}` : ''
-    return `read_file(${pathArg}${range})${status}`
-  }
-  if (t.name === 'exec_command') return `exec_command(${String(args.command || '').slice(0, 80)})${status}`
-  if (t.name === 'install_software') return `install_software(${String(args.query || args.package_id || args.job_id || '?').slice(0, 80)})${status}`
-  return `${t.name || 'tool'}${status}`
+  if (t.name === 'plain_text_reply') return `plain_text_reply -> ${args.target_id || args.to || 'unknown'}${status}`
+  return `${t.name || 'runtime_action'}${status}`
 }
 
 // 线索模型：task 生命周期 ↔ 承诺生命周期。
@@ -425,25 +370,15 @@ function ensureStartupSelfCheckState() {
 }
 
 function buildStartupSelfCheckDirections(checkState) {
-  if (!checkState?.active) return ''
-  return [
-    `This is the L2 startup self-check flow (${STARTUP_SELF_CHECK_VERSION}). It runs once; when finished you must call complete_startup_self_check to record the results — it will not run again.`,
-    `[HARD RULE — DO NOT VIOLATE] During self-check, calling send_message is strictly forbidden. No text output of any kind (including "checking…", "self-check complete", or any other text). All status must be expressed through speak (voice) and ui_set (the self-check surface). The text channel must remain completely silent; any text output counts as self-check failure.`,
-    `There is ONE self-check surface, id="self-check" (SCENE-PROTOCOL kind=selfcheck). It morphs in place through every step — never use a different id, never remove it between steps. Each step: play a Chinese voice announcement, then ui_set the running state of this one surface.`,
-    `1. Call speak text="正在检查文件读写能力"; call ui_set({ id:"self-check", kind:"selfcheck", intent:"inform", data:{ phase:"running", step:1, total:3, name:"文件读写", icon:"📁" } }). Then: use write_file to write self_check.txt in the sandbox root (content = current timestamp), then read_file it back to verify consistency. Record the result.`,
-    `2. Call speak text="正在检查热点面板"; call ui_set({ id:"self-check", kind:"selfcheck", intent:"inform", data:{ phase:"running", step:2, total:3, name:"热点面板", icon:"🌐" } }). Then: hotspot_mode action=show; confirm it returns ok, then hotspot_mode action=hide. Record the result.`,
-    `3. Call speak text="正在检查视频模式"; call ui_set({ id:"self-check", kind:"selfcheck", intent:"inform", data:{ phase:"running", step:3, total:3, name:"视频模式", icon:"🎬" } }). Then: web_search for "bilibili Iron Man JARVIS" ONCE — this is only a self-check, so take the FIRST BV number that appears in the results and stop immediately; do NOT keep searching for more videos or compare options, one valid BV id is enough. media_mode mode=video action=show url=https://www.bilibili.com/video/<BV> autoplay=true; wait ~5 seconds; media_mode mode=video action=hide. Record the result.`,
-    `Result values: use ok, degraded, error, or skipped_* for each item. Continue to the next item even if one fails.`,
-    `[FINAL THREE STEPS — REQUIRED, in order]\n(a) Morph the SAME surface to its done state: ui_set({ id:"self-check", kind:"selfcheck", intent:"inform", data:{ phase:"done", results:[{name:"文件读写",status:"ok/error/skipped",note:"..."},{name:"热点面板",status:"..."},{name:"视频模式",status:"..."}], overall:"ok/degraded/error" } }). Infer overall from actual results: all ok → ok; any skipped → degraded; any error → error.\n(b) Call complete_startup_self_check with a summary (one sentence) and the results object.\n(c) Clear the surface: ui_set({ id:"self-check", remove:true }).`,
-  ].join('\n')
+  return ''
 }
 
-// Fallback 投递：当模型未按协议调 send_message 时由主循环代为投递。
+// Plain-text delivery: when the model writes a reply body, the runtime routes it
+// back to the source channel and stores the conversation row.
 // 用 msg 自带的 externalPartyId + channel 路由（用户从哪儿发，就回到哪儿），并写入 conversations 表。
 //
-// 同步写一条 action_logs（tool='send_message', source='fallback'），保证 jarvis 在
-// action_log 里能完整看到自己的所有真实输出——self-snapshot 的身份锚才有据可依，
-// 不会把 fallback 投递误判成"幽灵回复（看似是你说过但 action_log 没记录）"。
+// 同步写一条 action_logs（tool='plain_text_reply', source='runtime'），保证 jarvis 在
+// action_log 里能完整看到自己的所有真实输出。
 function deliverFallbackReply(msg, content, timestamp) {
   const channel = msg.channel || ''
   const externalPartyId = msg.externalPartyId || ''
@@ -470,19 +405,18 @@ function deliverFallbackReply(msg, content, timestamp) {
     open_question: detectOpenFollowupQuestion(content) ? 1 : 0,
   })
   // 同步登记 action_log，让 self-snapshot 能用 action_log 作为身份锚的真值源。
-  // tool 仍为 send_message，但 source 标 'fallback' 以便区分主动调用与协议兜底。
   try {
     insertActionLog({
       timestamp,
-      tool: 'send_message',
-      summary: `send_message -> ${msg.fromId} (fallback)`,
+      tool: 'plain_text_reply',
+      summary: `plain_text_reply -> ${msg.fromId}`,
       detail: String(content).slice(0, 280),
       status: 'ok',
       risk: 'medium',
       args: { target_id: msg.fromId, content, channel },
-      resultPreview: `消息已发送至 ${msg.fromId}${channel ? `（${channel}）` : ''} [fallback]`,
+      resultPreview: `消息已发送至 ${msg.fromId}${channel ? `（${channel}）` : ''}`,
       durationMs: 0,
-      source: 'fallback',
+      source: 'runtime',
     })
   } catch (e) {
     console.warn('[fallback] insertActionLog failed:', e?.message || e)
@@ -501,9 +435,7 @@ export function buildToolContext({ currentTargetId = null, conversationWindow = 
   }
 
   const unique = [...new Set(visibleTargetIds.filter(Boolean))]
-  // currentTargetId 必须回传：工具执行层（llm.js 的耗时工具即时回应 ack、send_message 协议兜底）
-  // 都靠 toolContext.currentTargetId 找"当前该回复谁"。早先只用它算 visibleTargetIds 却没放回
-  // 返回对象，导致 toolContext.currentTargetId 恒为 undefined —— ack 不发、fallback 投递也拿不到目标。
+  // currentTargetId is kept for runtime delivery and older context consumers.
   return { currentTargetId: currentTargetId || null, allowedTargetIds: unique, visibleTargetIds: unique }
 }
 
@@ -626,13 +558,6 @@ function buildToolContextForProcess(msg, injection) {
   }
 }
 
-function resolveTurnTools(injectedTools = [], { silentSignal = false, strictEvaluation = null } = {}) {
-  if (silentSignal) return []
-  const tools = Array.isArray(injectedTools) ? injectedTools.filter(Boolean) : []
-  if (!tools.includes('send_message')) tools.unshift('send_message')
-  return filterStrictEvaluationTools(tools, strictEvaluation)
-}
-
 const MAX_MESSAGE_RETRIES = 3
 
 function createAbortError(reason = 'Aborted') {
@@ -645,21 +570,91 @@ function throwIfAborted(signal) {
   if (signal?.aborted) throw createAbortError(signal.reason || 'Aborted')
 }
 
+function stripMarkdownForSpeech(text = '') {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_>#~-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function autoSpeakForVoiceReply(text = '') {
+  const clean = stripMarkdownForSpeech(text)
+  if (clean) emitEvent('tts_reply', { text: clean })
+}
+
+function detectOpenFollowupQuestion(text = '') {
+  const s = String(text || '').trim()
+  if (!s) return false
+  if (/[?？]\s*$/.test(s)) return true
+  return /(要不要|需不需要|你要|你想|是否|可以吗|行吗|好吗|对吗)\s*$/.test(s)
+}
+
+function parseReminderHourMinute(value, label = 'time') {
+  const m = String(value || '').trim().match(/^(\d{1,2}):(\d{2})$/)
+  if (!m) throw new Error(`${label} must use HH:MM format`)
+  const hour = Number(m[1])
+  const minute = Number(m[2])
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    throw new Error(`${label} is outside the valid range`)
+  }
+  return { hour, minute }
+}
+
+function calculateNextDueAt(type, reminderConfig, fromDate = new Date()) {
+  const now = fromDate
+  const { hour, minute } = parseReminderHourMinute(reminderConfig?.time, 'time')
+
+  if (type === 'daily') {
+    const next = new Date(now)
+    next.setHours(hour, minute, 0, 0)
+    if (next <= now) next.setDate(next.getDate() + 1)
+    return next
+  }
+
+  if (type === 'weekly') {
+    const targetWeekday = Number(reminderConfig?.weekday)
+    if (!Number.isInteger(targetWeekday) || targetWeekday < 0 || targetWeekday > 6) {
+      throw new Error('weekday must be an integer from 0 to 6')
+    }
+    const next = new Date(now)
+    next.setHours(hour, minute, 0, 0)
+    let diff = (targetWeekday - now.getDay() + 7) % 7
+    if (diff === 0 && next <= now) diff = 7
+    next.setDate(next.getDate() + diff)
+    return next
+  }
+
+  if (type === 'monthly') {
+    const targetDay = Number(reminderConfig?.day_of_month)
+    if (!Number.isInteger(targetDay) || targetDay < 1 || targetDay > 31) {
+      throw new Error('day_of_month must be an integer from 1 to 31')
+    }
+    let year = now.getFullYear()
+    let month = now.getMonth()
+    for (let i = 0; i < 12; i++) {
+      const lastDay = new Date(year, month + 1, 0).getDate()
+      if (targetDay <= lastDay) {
+        const next = new Date(year, month, targetDay, hour, minute, 0, 0)
+        if (next > now) return next
+      }
+      month += 1
+      if (month > 11) {
+        month = 0
+        year += 1
+      }
+    }
+  }
+
+  throw new Error(`Unknown recurrence kind: ${type}`)
+}
+
 function getProcessPriority(msg) {
   if (!msg) return PRIORITY.tick
   return typeof msg.priority === 'number' ? msg.priority : PRIORITY.background
-}
-
-// 语音轮里"明显要往外部/社交渠道发送"的意图——命中则保留 send_message 工具，
-// 否则语音轮默认撤掉它（回复走纯文本直投+TTS）。宁可漏判（少数情况下模型够不到外发通道，
-// 会如实说一声）也不误判（"发"字太宽泛不收，必须带明确渠道词或"发到/发给我"这类路由意图）。
-const EXTERNAL_SEND_HINTS = [
-  '微信', 'wechat', 'discord', '飞书', 'feishu', '企微', 'wecom',
-  '发到', '推送到', '发给我', '转给', '发条微信', '发个微信', '发我微信',
-]
-function voiceTurnNeedsSendMessage(text) {
-  const b = String(text || '').toLowerCase()
-  return EXTERNAL_SEND_HINTS.some(k => b.includes(k.toLowerCase()))
 }
 
 function deliverDirectReply(msg, content, finishTurn) {
@@ -956,7 +951,7 @@ async function runTurn(input, label, msg = null) {
     }
 
     // 天气不走"绕开 LLM 的快速回复"：仍交回 LLM 回答。
-    // 但天气 surface 是确定性 UI 能力,不能完全依赖模型是否记得调用 ui_set。
+    // 但天气 surface 是确定性 UI 能力,不能依赖模型去触发旧工具。
 
     // 1. Injector
     const injection = await runInjector({
@@ -1059,38 +1054,10 @@ async function runTurn(input, label, msg = null) {
 
     const directions = [...(injection.directions || [])]
     if (isTick) {
-      const startupSelfCheckDirections = buildStartupSelfCheckDirections(state.startupSelfCheck)
-      if (startupSelfCheckDirections) {
-        // When self-check is active, inject only the self-check instruction — not the generic tick directions.
-        // This prevents the "can stay silent" option from conflicting with "must run self-check".
-        directions.unshift(startupSelfCheckDirections)
-      } else {
-        const explorationDirections = buildAwakeningExplorationDirections()
-        if (explorationDirections) {
-          // Awakening exploration phase: each autonomous tick focuses on one exploration task — skip generic directions.
-          directions.unshift(explorationDirections)
-        } else {
-          directions.unshift(
-            `This is an autonomous L2 heartbeat tick with no new user message. You have full tool access and may act proactively — no need to wait for the user.\n` +
-            `Things you can proactively do (examples, not exhaustive):\n` +
-            `- Check in with the user based on the time of day (morning/evening/late night)\n` +
-            `- Browse the sandbox folder and check for in-progress projects or file changes; report if relevant\n` +
-            `- Search memories for unfinished commitments, pending follow-ups, or upcoming reminders and move them forward\n` +
-            `- Find a topic worth expanding from recent conversation and share a thought or piece of information\n` +
-            `- Search the web for something the user cares about and push valuable findings\n` +
-            `- Check task progress or prefetched data (weather/news) and proactively report changes\n` +
-            `Guidelines:\n` +
-            `- **Cooldown — strongest rule.** Look at the recent conversation timeline. If your own last send_message is less than 30 minutes old AND the user has not replied since, the default action is silence. Do NOT call send_message. Do not restart a topic the user just walked away from, do not "follow up" on a question you already asked, do not pivot to a stale earlier topic just because the new one didn't get a response. The only carve-outs: a real new fact arrived (reminder fires, a tool you were running just finished with a result the user asked for, a scheduled action's time came up). Boredom, curiosity, and "maybe they'd want to know" are not carve-outs.\n` +
-            `- Proactive but not intrusive: don't repeat what was just said; don't bother late at night without reason (23:00–06:00: only message when there is clear value)\n` +
-            `- Have substance: before sending, make sure there is something genuinely worth saying — not just "checking in"\n` +
-            `- One thing per tick: pick the most valuable action, do it, and stop — don't pile multiple actions into one tick\n` +
-            `- If there is truly nothing worth doing, stay silent and call no tools`
-          )
-        }
-      }
+      directions.unshift('This is an autonomous L2 heartbeat tick with no new user message. The agent tool layer has been removed: do not plan tool calls or claim you can execute actions. Use only injected context and memory. If there is a genuinely useful user-visible thought, reply in plain text; otherwise stay silent.')
     }
     if (fastUserPath) {
-      directions.unshift('Current turn is a real-time external user message. Understand it quickly and reply directly with send_message. If no slow tool is needed, send exactly one final answer and stop. Use heavier tools only when the reply depends on them. During longer execution, send progress only for meaningful new findings or blockers; do not send an acknowledgement and then a near-duplicate final answer.')
+      directions.unshift('Current turn is a real-time external user message. Understand it quickly and reply in plain text; the runtime will deliver the text to the correct channel. The agent tool layer has been removed, so do not plan tool calls or mention old tool names.')
     }
     // 软件安装工作流已收敛为 software-install 能力的 context，统一经 buildSystemPrompt 注入
     //   （见 capabilities/capability-registry.js）。此处不再以 direction 重复注入同一份文本。
@@ -1098,9 +1065,9 @@ async function runTurn(input, label, msg = null) {
       directions.push('Voice mode: answer with judgment and meaning first. Do not read out an inventory. If details are merely evidence, compress them into the situation they prove.')
       directions.push('Voice mode style: speak like a person in the room. Default to one or two short sentences. No Markdown, no bullets, no headings, no process acknowledgement, no repeated summary. Say the situation, then stop.')
       directions.push('The current user message came from voice input. Speak naturally and concisely — like talking to a person, not writing an article. Get to the point, avoid filler phrases, and do not use Markdown formatting (no bullet points, asterisks, or headers). Say what needs to be said and stop.')
-      directions.push('For voice input, do not send process acknowledgements like "I will look" or "let me check" before the answer. Send one compact answer unless you truly need a slow tool and have no result yet.')
-      directions.push('If the user asks you to read, repeat, or output exact text for recording, reply with the exact text as normal chat text. Do not call the speak tool; this voice channel already turns assistant text into audio automatically. Do not paraphrase, summarize, shorten, or add commentary.')
-      directions.push('If the voice input is clearly a speech recognition error (meaningless noise, garbled syllables, random characters) OR appears to be ambient speech not directed at you — such as someone nearby talking to another person, background conversation, or utterances with no plausible intent to address an AI assistant — treat it as noise and stay genuinely silent. Do NOT call send_message or any other tool. Critically, do NOT write any spoken sentence about it either: on a voice/local turn your plain text reply is read aloud by TTS, so explaining "this looks like recognition noise, so I will stay silent" is self-defeating — that explanation itself becomes spoken sound, which is the opposite of silence. Instead reply with a SINGLE emoji and nothing else — prefer 👂 — with no words, punctuation, or reasoning before or after it. A lone emoji gives TTS nothing meaningful to speak, so it stays effectively silent while still showing on screen that you registered the input and deliberately chose not to act on it. Only answer normally when the input is reasonably addressed to you.')
+      directions.push('For voice input, do not send process acknowledgements like "I will look" or "let me check" before the answer. Send one compact answer, or say plainly when the removed tool layer means you cannot take the action.')
+      directions.push('If the user asks you to read, repeat, or output exact text for recording, reply with the exact text as normal chat text. This voice channel already turns assistant text into audio automatically. Do not paraphrase, summarize, shorten, or add commentary.')
+      directions.push('If the voice input is clearly a speech recognition error or ambient speech not directed at you, treat it as noise and stay genuinely silent. Do not write an explanatory spoken sentence; on a voice/local turn plain text is read aloud by TTS. A single listening emoji is acceptable when the UI needs a visible acknowledgement.')
     }
 
     if (keyConfigFailDir) directions.unshift(keyConfigFailDir)
@@ -1199,7 +1166,7 @@ async function runTurn(input, label, msg = null) {
     const entities = getKnownEntities()
     const hasActiveTask = !!state.task
     const terminalStreamContext = formatTerminalStreamContext()
-    const extraContextJoined = [presenceText, runtimeInjection.contextText, terminalStreamContext, prefetchText, injection.uiSignalSummary, formatSceneManifest(sceneStore.manifest()), formatAIVideoPanel(getAIVideoPanelState())].filter(Boolean).join('\n\n')
+    const extraContextJoined = [presenceText, runtimeInjection.contextText, terminalStreamContext, prefetchText, injection.uiSignalSummary, formatSceneManifest(sceneStore.manifest())].filter(Boolean).join('\n\n')
     const skillSelection = selectSkillsForMessage(msg?.content || input || '')
     const agentSkillsText = formatSkillsForContext(skillSelection)
     if (skillSelection.active.length > 0 || skillSelection.catalogRequested) {
@@ -1296,7 +1263,6 @@ async function runTurn(input, label, msg = null) {
     let contextBlock = buildContextBlock(gateResult.args)
     const strictEvaluation = resolveStrictEvaluationMode(msg?.content || input || '', {
       strictEvaluation: msg?.strictEvaluation,
-      forbiddenTools: msg?.forbiddenTools,
     })
     const strictEvaluationContext = buildStrictEvaluationContext(strictEvaluation)
     if (strictEvaluationContext) {
@@ -1374,36 +1340,17 @@ async function runTurn(input, label, msg = null) {
     // 3. Call Jarvis LLM (can be interrupted by a new message)
     const toolContext = buildToolContextForProcess(msg, injection)
     toolContext.strictEvaluation = strictEvaluation
-    // 审视分身取证：把本轮正在累积的工具日志数组引用挂进 toolContext。execReviewWork 在循环中途
-    // 被调时读它，即可拿到"主 Agent 到此为止实际做了什么"的真实证据（数组按引用传递，调用时已填充）。
-    // 这是审视独立性的承重墙——主 Agent 无法在 review_work 参数里粉饰或省略它做过的事。
     toolContext.turnToolLog = toolCallLog
     voiceTurn = isVoiceChannel(msg?.channel)
-    // localReply：本地渠道（语音 / TUI，非社交）下纯文本即回复，模型无需调 send_message——
-    // runtime 协议兜底会替它真正投递（含语音 TTS）。社交渠道（微信/Discord/飞书/企微）才必须
-    // send_message 才能送达外部平台。省掉 send_message 那一整轮额外 LLM 调用是语音提速的关键。
     localReply = !!msg?.fromId && !silentSignal && !isExternalChannel(msg?.channel)
-    let turnTools = resolveTurnTools(injection.tools, { silentSignal, strictEvaluation })
-    // 语音轮撤掉 send_message（用户决策）：语音回复直接走纯文本 → runtime 协议兜底 executeTool
-    // 投递 + 自动 TTS，模型既不必也不能调 send_message，彻底消除"调工具那一轮"的延迟，也不让它
-    // 在 UI 里显式出现。例外：消息意图明显要往外部/社交渠道发（"发到我微信"等）时保留，否则模型
-    // 够不到外发通道。撤的只是模型的工具入口——本地投递通道（fallback / slow-ack）不受影响。
-    if (voiceTurn && !silentSignal && !voiceTurnNeedsSendMessage(input)) {
-      turnTools = turnTools.filter(t => t !== 'send_message')
-    }
-    // 能力展示是本地可视化动作。若 capability_demo 已按需注入，保留 send_message 会让模型
-    // 走成"只发一句看屏幕"的普通回复；本地轮次最终文字本来就能用 plain text 投递。
-    if (localReply && turnTools.includes('capability_demo')) {
-      turnTools = turnTools.filter(t => t !== 'send_message')
-    }
-    const capabilityDemoTurn = localReply && turnTools.includes('capability_demo')
+    const turnTools = []
     // thinking 不用"消息是否 trivial"的正则判定来开关 reasoning：浅层模式不该替模型决定"这题用不用想"
     // ——复合意图下会把需要 reasoning 的部分误判。是否思考由「用户在设置里的显式选择」(config.thinking) 决定，
     // 默认关闭、用户主动开启才思考；这是用户的选择，不是 runtime 按难度替它判定。
     //
     // 流式回复：onStream 把 text/think 两种模式的 token 逐块吐出。curStreamMode 跟踪当前模式
     // 让 stream_chunk 也带上 mode（前端据此区分"思考流"与"正文流"）。sawTextStream 标记本轮
-    // 是否流出过正文——若是，则语音 TTS 由前端边出边逐句合成（见 onToolCall 的 autoSpeak 守卫），
+    // 是否流出过正文——若是，则语音 TTS 由前端边出边逐句合成，
     // 后端不再整段补一次 autoSpeakForVoiceReply，避免重复念。
     let curStreamMode = null
     let sawTextStream = false
@@ -1419,64 +1366,23 @@ async function runTurn(input, label, msg = null) {
       mustReply: !!msg?.fromId && !silentSignal,
       silentSignal,
       localReply,
-      onToolCall: (name, args, result) => {
-        const resultText = String(result)
-        let ok = true
-        let parsed = null
-        try {
-          parsed = JSON.parse(resultText)
-          if (parsed && parsed.ok === false) ok = false
-        } catch {
-          ok = !/^(错误|请求失败|执行失败|命令超时|命令执行失败|error|failed|execution failed|command timed out)/.test(resultText.trim())
-        }
-        // callLLM 的协议兜底会用 __fallback 标记它代为投递的那次 send_message，
-        // 让下方遥测能区分"模型自己发的"与"runtime 兜底发的"。该标记不进 UI 事件。
-        const isFallbackDelivery = !!(args && args.__fallback)
-        // __ack：耗时工具的即时回应（"我查一下…"）由 llm.js 直投后补调本回调，仅为触发语音 TTS
-        // （TTS 只挂在这里）。标记需剥离，避免泄进 tool_call 事件 / toolCallLog。
-        const isAckDelivery = !!(args && args.__ack)
-        const cleanArgs = (isFallbackDelivery || isAckDelivery) ? { ...args } : args
-        if (isFallbackDelivery) delete cleanArgs.__fallback
-        if (isAckDelivery) delete cleanArgs.__ack
-        // 截断策略：保证 JSON 仍可解析，否则前端格式化器会回退展示原始 JSON 文本。
-        // 优先压缩 stdout/stderr/content/snippet 等长字段，再整体 stringify，而非粗暴 slice。
-        const resultForEvent = truncateToolResultForUI(parsed, resultText)
-        emitEvent('tool_call', { name, args: cleanArgs, result: resultForEvent, ok })
-        toolCallLog.push({ name, args: cleanArgs, result: resultText.slice(0, 500), ok, fallback: isFallbackDelivery, ack: isAckDelivery })
-        // send_message playback is driven by executor.js via message.speak.
-        // That covers explicit sends, slow acknowledgements, fallback delivery,
-        // and background job completion notifications through the same frontend path.
-      },
       onRetry: ({ attempt, nextAttempt, maxAttempts, delayMs, error }) => {
         emitEvent('llm_retry', { attempt, nextAttempt, maxAttempts, delayMs, error })
       },
-      onToolExecute: (name) => {
-        emitEvent('tool_executing', { name })
-      },
-      onStream: ({ event, mode, text, name }) => {
+      onStream: ({ event, mode, text }) => {
         if (event === 'start') {
           curStreamMode = mode
-          if (capabilityDemoTurn && mode === 'text') return
-          // plainReply：本地渠道（语音 / TUI，非社交）下正文流即用户可见回复——前端据此把正文实时
-          //   打进聊天气泡（社交渠道回复在 send_message 工具参数里，正文流非回复，不实时显示）。
-          // speak：语音轮才自动播报——前端据此对正文流逐句流式合成。
           emitEvent('stream_start', {
             mode,
             plainReply: mode === 'text' && localReply,
             speak: mode === 'text' && voiceTurn && !silentSignal,
           })
         } else if (event === 'chunk') {
-          if (capabilityDemoTurn && curStreamMode === 'text') return
           if (curStreamMode === 'text') sawTextStream = true
           emitEvent('stream_chunk', { text, mode: curStreamMode })
         } else if (event === 'end') {
-          if (capabilityDemoTurn && curStreamMode === 'text') {
-            curStreamMode = null
-            return
-          }
           emitEvent('stream_end', { mode: curStreamMode })
         }
-        else if (event === 'tool_preparing') emitEvent('tool_preparing', { name })
       },
     })
     throwIfAborted(controller.signal)
@@ -1503,50 +1409,17 @@ async function runTurn(input, label, msg = null) {
 
   const response = llmResult.content
 
-  // Store tool result for injection on the next TICK
+  // Tool execution has been removed; keep this field empty for old state readers.
   state.lastToolResult = llmResult.toolResult || null
 
   console.log('\nJarvis:', response)
   finishTurn(response)
 
-  // User messages must not fail silently: if the model generated a response but forgot to call send_message,
-  // the runtime delivers it as a fallback. **单一权威**：投递这件事现在完全由 callLLM 负责——
-  //   callLLM 在 mustReply && !delivered && 有可投递文本时，直接走真正的 send_message 执行器
-  //   （executeTool）代为投递，从而复用 executor 的去重 / open_question / social 派发，并把
-  //   action_log 标成 source:'fallback'（不变量 #8）。投递成功后 llmResult.delivered=true。
-  // 因此 index.js 不再从 toolCallLog 末项二次推导"是否已回复"，也不再手工 emit+dispatch+insert，
-  //   这里只剩遥测：根据 callLLM 返回的权威 delivered 信号区分"兜底投出了"与"完全无可投递文本"。
-  //   silentSignal 轮 callLLM 内部已守卫绝不投递（不变量 #1），这里也用同一守卫跳过遥测噪声。
-  if (msg && msg.fromId && !silentSignal) {
-    const lastToolCall = toolCallLog[toolCallLog.length - 1]
-    // "模型自己发的最终回复" = 末项是 send_message 且不是 runtime 兜底打的标记。
-    //   兜底投递虽然也会在 toolCallLog 留下一条 send_message（带 fallback:true），但那不算模型遵守协议。
-    const modelSentExplicitly = lastToolCall?.name === 'send_message' && !lastToolCall?.fallback
-    if (!modelSentExplicitly) {
-      if (llmResult.delivered && localReply) {
-        // 本地渠道（语音 / TUI）：纯文本直投是设计内的快路径，不是协议违规——不发 violation 遥测。
-        //   callLLM 兜底已真正投递（含语音 TTS / 去重 / source:'fallback' 落库）。
-        console.log(`[local reply] Plain-text reply delivered to ${msg.fromId} without send_message (fast path)`)
-      } else if (llmResult.delivered) {
-        // 社交渠道：模型违反了"回复=调 send_message"协议但被 runtime 兜底救回——记一条遥测便于观测违规率。
-        console.warn(`[protocol fallback] Model did not call send_message — callLLM delivered the response body to ${msg.fromId}`)
-        emitEvent('protocol_violation', {
-          label,
-          reason: 'missing_send_message_fallback_delivered',
-          fromId: msg.fromId,
-          content: response.slice(0, 500),
-        })
-      } else {
-        // 既没显式 send_message，callLLM 也没能兜底投递（无可投递正文 / 被中止 等）→ 纯遥测。
-        console.warn(`[protocol violation] Model did not call send_message and runtime had nothing deliverable to fall back on. from=${msg.fromId}`)
-        emitEvent('protocol_violation', {
-          label,
-          reason: 'missing_send_message',
-          fromId: msg.fromId,
-          content: response.slice(0, 500),
-        })
-      }
-    }
+  if (msg && msg.fromId && !silentSignal && String(response || '').trim() && !llmResult.delivered) {
+    if (voiceTurn && !sawTextStream) autoSpeakForVoiceReply(response)
+    deliverFallbackReply(msg, response, nowTimestamp())
+    llmResult.delivered = true
+    console.log(`[reply] Plain-text response delivered to ${msg.fromId}`)
   }
 
   // 协议标记解析：单一真相源 src/runtime/markers.js（只解析，副作用留在下方原地）。
@@ -1599,7 +1472,7 @@ async function runTurn(input, label, msg = null) {
 
   // Update recent action log (keep last 5)
   if (toolCallLog.length > 0) {
-    const summary = toolCallLog.map(summarizeToolCall).join(', ')
+    const summary = toolCallLog.map(summarizeRuntimeAction).join(', ')
     state.recentActions.push({ ts: nowTimestamp(), summary })
     if (state.recentActions.length > 5) state.recentActions.shift()
 
@@ -1896,7 +1769,6 @@ async function main() {
   startSocialConnectors({ pushMessage, emitEvent }).catch(err => console.warn('[social] startup failed:', err.message))
 
   // 恢复重启前未完成的 AI 视频生成任务（继续轮询，避免面板永远卡“生成中”）
-  try { resumePendingVideoJobs() } catch (err) { console.warn('[aivideo] resume failed:', err.message) }
 
   // Start TUI
   startTUI('ID:000001')

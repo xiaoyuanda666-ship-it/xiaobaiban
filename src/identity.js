@@ -53,7 +53,7 @@ export function resolveCanonicalUserId({ rawFromId, channel } = {}) {
 }
 
 // 反查：该 canonical 用户在指定渠道（或最近任意外部渠道）的最后一次 external_id
-// 用于 send_message 出站时把 target_id="ID:000001" 解析回真实的 wechat:clawbot:xxx
+// 用于 runtime delivery 出站时把 target_id="ID:000001" 解析回真实的 wechat:clawbot:xxx
 // 返回 { externalId, channel } 或 null
 export function lookupReplyTarget({ canonicalId, channel = null } = {}) {
   if (!canonicalId) return null
@@ -155,5 +155,5 @@ export function formatPresenceForPrompt(canonicalId = PRIMARY_USER_ID) {
     .map(c => `${c.channel} (${fmt(c.minutesAgo)})`)
 
   const suggestion = suggestProactiveChannel(canonicalId)
-  return `User reachability snapshot (last 24h):\n  ${parts.join(', ') || 'no recent activity'}\nSuggested channel for proactive outreach right now: ${suggestion}.\n  - AUTO follows the channel of the user's most recent message — if they last spoke to you on WECHAT, replies and proactive nudges should go to WECHAT, even across multiple turns (reminders, ticks, scheduled follow-ups).\n  - send_message accepts an optional channel parameter; omit it to use the suggestion above, or pass an explicit channel (e.g. TUI for long-form output that belongs on the local UI) to override.`
+  return `User reachability snapshot (last 24h):\n  ${parts.join(', ') || 'no recent activity'}\nSuggested channel for runtime delivery right now: ${suggestion}.\n  - AUTO follows the channel of the user's most recent message; write the reply body in plain text and let the runtime deliver it.`
 }

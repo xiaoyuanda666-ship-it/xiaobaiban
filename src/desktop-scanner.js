@@ -3,7 +3,7 @@
  *
  * 扫描用户真实桌面目录，采集快捷方式列表和普通文件列表，注入 system prompt。
  *
- * 注意：直接用 fs 读取真实桌面路径，不经过 exec_command，不受沙箱限制。
+ * 注意：直接用 fs 读取真实桌面路径，不经过外部命令执行。
  *
  * 快捷方式（Windows: .lnk / macOS: .app / Linux: .desktop）：
  *   以桌面目录 mtime 为 key 缓存到磁盘，目录内容未变则直接复用。
